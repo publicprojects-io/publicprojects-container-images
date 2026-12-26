@@ -35,6 +35,14 @@ fi
 cargo new --quiet --vcs none hello-rust
 (cd hello-rust && cargo clippy --quiet && cargo fmt --check && cargo run --quiet) | grep -q 'Hello, world!'
 rust-analyzer --version >/dev/null
+# A project can pin its toolchain and components. The image has these, so rustup adds nothing.
+cat >hello-rust/rust-toolchain.toml <<EOF
+[toolchain]
+channel = "$(rustc --version | cut -d' ' -f2)"
+components = ["clippy", "llvm-tools", "rustfmt"]
+EOF
+(cd hello-rust && RUSTUP_AUTO_INSTALL=0 cargo test --quiet >/dev/null)
+"$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/llvm-profdata" --version >/dev/null
 ok "Rust: $(rustc --version)"
 
 echo 'const n: number = 42; console.log(n.toString());' >hello.ts

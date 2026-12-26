@@ -128,7 +128,7 @@ RUN sed -i "s/^Components:.*/Components: ${DEVELOPER_COMPONENTS}/" \
         bash-completion fd-find gdb jq less openssh-client procps ripgrep unzip xz-utils \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* /var/log/* /var/cache/ldconfig/aux-cache
-RUN rustup component add rust-analyzer rust-src
+RUN rustup component add llvm-tools rust-analyzer rust-src
 COPY --from=developer-downloads /out/ /
 COPY developer/ /opt/developer/
 RUN PATH="/opt/node/bin:${PATH}" npm ci --prefix /opt/developer --no-audit --no-fund --cache /tmp/npm \
