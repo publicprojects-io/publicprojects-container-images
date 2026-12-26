@@ -1,0 +1,53 @@
+#!/bin/sh
+# Write a signed release to dist/release/$DISTRO/: OCI archives, SBOMs, and provenance.
+# Everything in it is portable, so no registry or signing service is needed.
+#   SIGNING_KEY=~/.ssh/release-key ARCHES="arm64 amd64" bin/release
+# SIGNING_KEY is an SSH private key, or a public key whose private half is in the agent.
+. "$(dirname "$0")/common.sh"
+
+[ -n "${SIGNING_KEY:-}" ] || die "set SIGNING_KEY to an SSH key"
+bin/test
+bin/scan
+
+out=dist/release/$DISTRO
+rm -rf "$out"
+mkdir -p "$out"
+commit=$(git rev-parse HEAD 2>/dev/null || echo unversioned)
+[ -z "$(git status --porcelain 2>/dev/null)" ] || die "commit your changes before a release"
+
+for arch in $ARCHES; do
+    for variant in $VARIANTS; do
+        name=$NAME-runtime-$variant-$arch
+        image=$RUNTIME:$variant-$arch
+        podman save --quiet --format oci-archive --output "$out/$name.tar" "$image"
+        digest=$(tar -xOf "$out/$name.tar" index.json | jq -r '.manifests[0].digest')
+        podman save --quiet --format docker-archive --output "$out/tmp.tar" "$image"
+        trivy image --quiet --format spdx-json --input "$out/tmp.tar" --output "$out/$name.spdx.json"
+        rm "$out/tmp.tar"
+        # in-toto statement with a SLSA v1 provenance predicate
+        jq -n --arg name "$name" --arg digest "${digest#sha256:}" --arg commit "$commit" \
+            --arg distro "$DISTRO" --arg variant "$variant" --arg arch "$arch" --arg snapshot "$(setting SNAPSHOT)" \
+            --arg fedora "$(setting FEDORA)" --arg podman "$(podman version --format '{{.Server.Version}}')" \
+            --rawfile lock "$DISTRO/locks/$variant.$arch.txt" '{
+                _type: "https://in-toto.io/Statement/v1",
+                subject: [{name: $name, digest: {sha256: $digest}}],
+                predicateType: "https://slsa.dev/provenance/v1",
+                predicate: {
+                    buildDefinition: {
+                        buildType: "https://podman.io/build/containerfile",
+                        externalParameters: {distro: $distro, variant: $variant, arch: $arch, snapshot: $snapshot},
+                        resolvedDependencies: (
+                            [{name: "source", digest: {gitCommit: $commit}},
+                             {name: $fedora, digest: {sha256: ($fedora | split("sha256:")[1])}}]
+                            + [$lock | split("\n")[] | select(. != "") | split("  ")
+                               | {name: .[1], digest: {sha256: .[0]}}])
+                    },
+                    runDetails: {builder: {id: "local", version: {podman: $podman}}}
+                }
+            }' >"$out/$name.provenance.json"
+    done
+done
+
+(cd "$out" && shasum -a 256 -- *.tar *.json >SHA256SUMS)
+ssh-keygen -Y sign -f "$SIGNING_KEY" -n publicprojects-container-images "$out/SHA256SUMS"
+echo "release written to $out"

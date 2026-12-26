@@ -1,0 +1,13 @@
+# Copy this file into a Rust project and change "server" to your binary's name.
+ARG BASE=localhost/high-security-debian-13.8
+FROM ${BASE}-builder:rust AS build
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
+RUN cargo build --release --locked
+
+FROM ${BASE}-runtime:base
+# Root owns the binary, so the service cannot modify itself.
+COPY --from=build /src/target/release/server /app/server
+EXPOSE 8080
+ENTRYPOINT ["/app/server"]

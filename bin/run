@@ -1,0 +1,21 @@
+#!/bin/sh
+# Run a container with the strictest settings that still suit a typical service.
+# Arguments are the same as for podman run, and later options override these:
+#   bin/run localhost/my-app
+#   bin/run --publish 127.0.0.1:8080:8080 --volume my-data:/data:U localhost/my-app
+# There is no network unless you pass --network or --publish.
+set -eu
+
+network=--network=none
+for a in "$@"; do
+    case $a in --network | --network=* | --net | --net=* | --publish | --publish=* | -p | -p?*) network= ;; esac
+done
+
+# Swap equals memory, so the container gets no swap for secrets to land in.
+exec podman run --rm --pull=never \
+    --read-only --read-only-tmpfs=false \
+    --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
+    --cap-drop=all --security-opt=no-new-privileges --userns=auto \
+    --memory=512m --memory-swap=512m --cpus=2 --pids-limit=128 \
+    --ulimit=core=0:0 --ulimit=nofile=4096:4096 \
+    ${network:+"$network"} "$@"

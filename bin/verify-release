@@ -1,0 +1,20 @@
+#!/bin/sh
+# Verify a release before loading it. Needs only ssh-keygen, shasum, tar, and jq.
+#   bin/verify-release DIRECTORY ALLOWED_SIGNERS IDENTITY
+# ALLOWED_SIGNERS holds lines such as: joe@example.org ssh-ed25519 AAAA...
+# Get that file from somewhere other than the release itself.
+set -eu
+[ $# = 3 ] || { echo "usage: $0 DIRECTORY ALLOWED_SIGNERS IDENTITY" >&2; exit 2; }
+
+ssh-keygen -Y verify -f "$2" -I "$3" -n publicprojects-container-images \
+    -s "$1/SHA256SUMS.sig" <"$1/SHA256SUMS"
+cd "$1"
+shasum -a 256 --check SHA256SUMS
+for archive in *.tar; do
+    # Files the signature does not cover must not pass unnoticed.
+    grep -q "  $archive\$" SHA256SUMS || { echo "unsigned file: $archive" >&2; exit 1; }
+    built=$(tar -xOf "$archive" index.json | jq -r '.manifests[0].digest')
+    claimed=sha256:$(jq -r '.subject[0].digest.sha256' "${archive%.tar}.provenance.json")
+    [ "$built" = "$claimed" ] || { echo "provenance does not match: $archive" >&2; exit 1; }
+done
+echo "verified; load an image with: podman load --input FILE.tar"

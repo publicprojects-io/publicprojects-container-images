@@ -1,0 +1,18 @@
+#!/bin/sh
+# Test the developer image: use every tool the way a developer would.
+#   DISTRO=ubuntu-26.10 bin/test-developer
+top=$(cd "$(dirname "$0")/.." && pwd)
+. "$top/bin/common.sh"
+
+HOME_VOLUME=developer-$ID-test
+export HOME_VOLUME DISTRO
+work=$(mktemp -d "${TMPDIR:-/tmp}/developer.XXXXXX")
+trap 'rm -rf "$work"; podman volume rm "$HOME_VOLUME" >/dev/null 2>&1' EXIT
+cp tests/developer.sh "$work/"
+cd "$work"
+
+"$top/bin/develop" sh developer.sh
+owner=$(stat -f %u from-container 2>/dev/null || stat -c %u from-container)
+[ "$owner" = "$(id -u)" ] || die "files made in /work do not belong to you"
+"$top/bin/develop" test -f /home/developer/kept || die "the home directory was not kept"
+echo "all tests passed"

@@ -1,0 +1,14 @@
+# Settings for this distribution. bin/ reads them and passes them to the Containerfile.
+# VERSION is part of the image names. bin/update changes it at each point release.
+VERSION=13.8
+SUITE=trixie
+DEBOOTSTRAP_SCRIPT=sid
+SHA_SIZE=256
+MIRROR=https://snapshot.debian.org/archive/debian
+SECURITY_MIRROR=https://snapshot.debian.org/archive/debian-security
+KEYRING=/usr/share/keyrings/debian-archive-keyring.gpg
+# The developer image alone may use more of the archive than main.
+DEVELOPER_COMPONENTS=main
+# bin/update rewrites these two.
+SNAPSHOT=20261225T000000Z
+FEDORA=registry.fedoraproject.org/fedora:45@sha256:d6fed9d867dfa666f09fb8b1a2447b8e80bc63fefd59c6b2e1860232f19605e3

@@ -1,0 +1,72 @@
+#!/bin/sh
+# Test the built images under the restrictions that bin/run applies.
+#   bin/test                          this machine's architecture
+#   ARCHES="arm64 amd64" bin/test     both; the other one runs under emulation
+#   TEST_HOST=example.org bin/test    also test DNS and TLS against that host
+. "$(dirname "$0")/common.sh"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+failed=0
+note() { echo "FAIL - $*"; failed=1; }
+
+# From outside: look at every file in the image.
+check_files() {
+    id=$(podman create --pull=never "$1" /none)
+    podman export "$id" | tar -tvf - >"$work/files"
+    podman rm "$id" >/dev/null
+    [ "$(wc -l <"$work/files")" -gt 100 ] || note "$1: the file list is too short to trust"
+    # Column 1 is the mode, such as -rwsr-xr-x.
+    ! grep -E '^-..[sS]|^-.....[sS]' "$work/files" || note "$1: setuid or setgid file"
+    ! grep -E '^[-d].......w' "$work/files" | grep -vE ' tmp/$' || note "$1: world-writable path"
+    # Libraries and the dynamic loader are the only executable files allowed.
+    ! grep -E '^-..x' "$work/files" | grep -vE '\.so(\.[0-9.]+)?$' || note "$1: executable file"
+    user=$(podman image inspect --format '{{.Config.User}}' "$1")
+    [ "$user" = 10001:10001 ] || note "$1: user is '$user'"
+}
+
+for arch in $ARCHES; do
+    for variant in $VARIANTS; do
+        image=$RUNTIME:$variant-$arch
+        echo "== $image"
+        check_files "$image"
+        probe=localhost/$NAME-probe:$variant-$arch
+        podman build --quiet --pull=never --platform "linux/$arch" --tag "$probe" \
+            --build-arg "NAME=$NAME" --build-arg "ARCH=$arch" --build-arg "VARIANT=$variant" tests >/dev/null
+        bin/run --platform "linux/$arch" "$probe" || note "$probe"
+        if [ -n "${TEST_HOST:-}" ]; then
+            bin/run --platform "linux/$arch" --network=pasta "$probe" "$TEST_HOST" \
+                | grep -E 'DNS|TLS' || note "$probe: $TEST_HOST"
+        fi
+        podman rmi "$probe" >/dev/null
+    done
+done
+
+# A real service: start, become healthy, answer, and stop promptly on SIGTERM.
+echo "== examples/rust"
+app=localhost/high-security-example
+podman build --quiet --pull=never --build-arg "BASE=localhost/$NAME" --tag "$app" examples/rust >/dev/null
+id=$(bin/run --detach --publish 127.0.0.1::8080 \
+    --health-cmd '["/app/server","health"]' --health-interval=disable "$app")
+url=http://$(podman port "$id" 8080/tcp)/
+if curl -fsS --retry 10 --retry-delay 1 --retry-all-errors "$url"; then
+    echo "ok - answers on a loopback port"
+else
+    note "example: no answer at $url"
+fi
+if podman healthcheck run "$id" >/dev/null; then
+    echo "ok - health check works without a shell"
+else
+    note "example: health check"
+fi
+before=$(date +%s)
+podman stop --time 10 "$id" >/dev/null
+if [ $(($(date +%s) - before)) -lt 8 ]; then
+    echo "ok - stops on SIGTERM"
+else
+    note "example: ignored SIGTERM"
+fi
+podman rmi "$app" >/dev/null
+
+[ "$failed" = 0 ] || die "some tests failed"
+echo "all tests passed"

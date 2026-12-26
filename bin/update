@@ -1,0 +1,49 @@
+#!/bin/sh
+# Move to the newest package snapshot and Fedora digest, and rewrite the locks.
+# Review the diff, then run: bin/build && bin/test && bin/scan
+#   bin/update                       today's snapshot
+#   bin/update 20261225T000000Z      a chosen snapshot
+#   DISTRO=ubuntu-26.10 bin/update   another distribution
+. "$(dirname "$0")/common.sh"
+
+# replace SED_SCRIPT FILE...
+replace() {
+    script=$1
+    shift
+    for f in "$@"; do
+        sed "$script" "$f" >"$f.new"
+        cat "$f.new" >"$f"
+        rm "$f.new"
+    done
+}
+
+snapshot=${1:-$(date -u +%Y%m%dT000000Z)}
+fedora=$(setting FEDORA | sed 's/@.*//')
+path=${fedora#*/}
+digest=$(curl -fsSI -H 'Accept: application/vnd.oci.image.index.v1+json' \
+    "https://${fedora%%/*}/v2/${path%:*}/manifests/${path##*:}" \
+    | tr -d '\r' | awk 'tolower($1) == "docker-content-digest:" {print $2}')
+case $digest in sha256:*) ;; *) die "no digest found for $fedora" ;; esac
+replace "s|^FEDORA=.*|FEDORA=$fedora@$digest|; s|^SNAPSHOT=.*|SNAPSHOT=$snapshot|" \
+    "$DISTRO/settings"
+
+mkdir -p "$DISTRO/locks"
+for arch in arm64 amd64; do
+    for variant in $VARIANTS; do
+        # podman build --output would be simpler, but Podman on macOS lacks it.
+        image=localhost/$NAME-lock:$variant-$arch
+        build --platform "linux/$arch" --target download --build-arg "VARIANT=$variant" --tag "$image"
+        podman run --rm --network=none "$image" cat /lock.txt >"$DISTRO/locks/$variant.$arch.txt"
+        podman rmi "$image" >/dev/null
+    done
+done
+
+# Debian puts its point release in the version of base-files, such as 13.8+deb13u8.
+old=$(setting VERSION)
+new=$(sed -n 's/.*  base-files_\([0-9.]*\)+deb.*/\1/p' "$DISTRO/locks/$variant.$arch.txt")
+if [ -n "$new" ] && [ "$new" != "$old" ]; then
+    replace "s|^VERSION=.*|VERSION=$new|" "$DISTRO/settings"
+    distribution=${DISTRO%%-*}
+    replace "s|$distribution-$old|$distribution-$new|g" README.md examples/rust/Containerfile
+    echo "The image names now say $distribution-$new. Update the projects that use them."
+fi

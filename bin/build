@@ -1,0 +1,35 @@
+#!/bin/sh
+# Build the images. Extra arguments go to podman build, such as --no-cache.
+#   bin/build                                     this machine's architecture
+#   ARCHES="arm64 amd64" VARIANTS=base bin/build  choose what to build
+#   BUILDERS="" bin/build                         runtimes only
+#   VARIANTS="" BUILDERS=developer bin/build      the developer image only
+#   DISTRO=ubuntu-26.10 bin/build                 another distribution
+. "$(dirname "$0")/common.sh"
+
+BUILDERS=${BUILDERS-builder builder-rust developer}
+
+# tag_args REPOSITORY NAME ARCH: the plain tag means this machine's architecture.
+tag_args() {
+    printf '%s' "--tag $1:$2-$3"
+    [ "$3" != "$HOST_ARCH" ] || printf '%s' " --tag $1:$2"
+}
+
+for arch in $ARCHES; do
+    for target in $BUILDERS; do
+        repository=$BUILDER
+        case $target in
+            developer) repository=$DEVELOPER name=latest ;;
+            builder) name=c ;;
+            *) name=${target#builder-} ;;
+        esac
+        # shellcheck disable=SC2046
+        build --platform "linux/$arch" --target "$target" \
+            $(tag_args "$repository" "$name" "$arch") "$@"
+    done
+    for variant in $VARIANTS; do
+        # shellcheck disable=SC2046
+        build --platform "linux/$arch" --target runtime --build-arg "VARIANT=$variant" \
+            $(tag_args "$RUNTIME" "$variant" "$arch") "$@"
+    done
+done

@@ -1,0 +1,5 @@
+# Adds OpenSSL, for programs that link libssl, such as Rust with native-tls.
+# Programs that use rustls need only the base variant.
+libssl4
+libzstd1
+zlib1g

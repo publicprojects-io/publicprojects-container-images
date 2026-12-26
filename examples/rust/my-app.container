@@ -1,0 +1,30 @@
+# The settings from bin/run, as a systemd service (Quadlet) for a Linux server.
+# Install as ~/.config/containers/systemd/my-app.container, then:
+#   systemctl --user daemon-reload && systemctl --user start my-app
+[Unit]
+Description=My app
+
+[Container]
+Image=localhost/my-app:latest
+Pull=never
+PublishPort=127.0.0.1:8080:8080
+ReadOnly=true
+ReadOnlyTmpfs=false
+Tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+DropCapability=all
+NoNewPrivileges=true
+UserNS=auto
+PidsLimit=128
+Ulimit=core=0:0
+Ulimit=nofile=4096:4096
+PodmanArgs=--memory=512m --memory-swap=512m --cpus=2
+HealthCmd=["/app/server","health"]
+HealthInterval=30s
+HealthTimeout=3s
+HealthOnFailure=kill
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

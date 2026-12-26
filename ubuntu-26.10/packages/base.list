@@ -1,0 +1,8 @@
+# In every runtime image. Add a package only when a program fails without it.
+base-files        # directory layout, os-release, license texts
+ca-certificates   # TLS trust roots
+gcc-16-base       # copyright notice for libgcc-s1
+libc6
+libgcc-s1         # Rust links to this for unwinding
+netbase           # /etc/protocols and /etc/services
+tzdata

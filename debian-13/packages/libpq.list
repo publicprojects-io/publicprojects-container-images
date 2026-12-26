@@ -1,0 +1,14 @@
+# Adds the PostgreSQL C client, for programs that link libpq, such as diesel.
+# Programs that use sqlx or tokio-postgres need only the base variant.
+libcom-err2
+libgssapi-krb5-2
+libk5crypto3
+libkeyutils1
+libkrb5-3
+libkrb5support0
+libldap2
+libpq5
+libsasl2-2
+libssl3t64
+libzstd1
+zlib1g

@@ -1,0 +1,27 @@
+# The settings from bin/run, as Compose.
+
+# podman-compose puts services in a pod by default, and inside a pod it silently
+# ignores "userns_mode: auto". Keep this setting.
+x-podman:
+  in_pod: false
+
+services:
+  server:
+    image: localhost/my-app
+    build: .
+    pull_policy: never
+    ports: ["127.0.0.1:8080:8080"]
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    userns_mode: auto
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 2
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD", "/app/server", "health"]
+      interval: 30s
+      timeout: 3s
+    restart: on-failure

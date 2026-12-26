@@ -1,0 +1,17 @@
+# Compiles the probe in the builder and runs it in a runtime variant.
+ARG NAME
+ARG ARCH
+ARG VARIANT
+FROM localhost/${NAME}-builder:c-${ARCH} AS build
+ARG VARIANT
+COPY probe.c /
+RUN case "${VARIANT}" in \
+        base) set -- ;; \
+        openssl) set -- -DWITH_OPENSSL -lssl -lcrypto ;; \
+        libpq) set -- -DWITH_LIBPQ -I/usr/include/postgresql -lpq ;; \
+    esac; \
+    gcc -Wall -Wextra -Werror -O2 -o /probe /probe.c "$@"
+
+FROM localhost/${NAME}-runtime:${VARIANT}-${ARCH}
+COPY --from=build /probe /app/probe
+ENTRYPOINT ["/app/probe"]

@@ -1,0 +1,24 @@
+#!/bin/sh
+# Open a shell in the developer image, with the current directory at /work.
+#   bin/develop                          Debian
+#   DISTRO=ubuntu-26.10 bin/develop      Ubuntu
+#   bin/develop cargo test               run one command, then leave
+#   DEVELOP_OPTIONS="--publish 127.0.0.1:3000:3000" bin/develop
+#
+# The container sees two things of yours: the current directory, and a volume that
+# keeps its home directory between runs. It cannot see your SSH keys or your own home.
+work=$PWD
+. "$(dirname "$0")/common.sh"
+
+[ "$work" != "$HOME" ] || die "change to a project directory first; this would share your whole home"
+tty=
+[ ! -t 0 ] || tty=--tty
+
+# keep-id makes files created in /work belong to you.
+# shellcheck disable=SC2086 # word splitting is intended
+exec podman run --rm --interactive $tty --init --pull=never \
+    --userns=keep-id:uid=1000,gid=1000 \
+    --cap-drop=all --security-opt=no-new-privileges \
+    --volume "$work:/work" \
+    --volume "${HOME_VOLUME:-developer-$ID-home}:/home/developer" \
+    ${DEVELOP_OPTIONS:-} "$DEVELOPER" "$@"
