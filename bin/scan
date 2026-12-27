@@ -51,7 +51,8 @@ if [ $# -gt 0 ]; then
         scan "$image" "$name"
         system=$(count os-pkgs) app=$(count lang-pkgs)
         echo "$name coverage: scanner saw $system system packages and $app of the program's own"
-        [ "$system" -gt 0 ] || failed=1
+        # A static program on an empty base has no system packages.
+        [ $((system + app)) -gt 0 ] || failed=1
         [ "$app" -gt 0 ] || echo "$name warning: the program's own dependencies were not scanned; see README.md"
     done
 else
