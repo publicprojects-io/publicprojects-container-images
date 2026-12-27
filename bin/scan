@@ -1,11 +1,11 @@
 #!/bin/sh
-# Scan the runtime images. Fails on a fixable high or critical vulnerability, on
-# any known exploited vulnerability, or if the scanner did not see every package.
-# Needs trivy and jq. Reports go to dist/scan/$DISTRO/.
+# Scan images. Fails on a fixable high or critical vulnerability, on any known
+# exploited vulnerability, or if the scanner did not see the packages.
+#   bin/scan                        the runtime images
+#   bin/scan localhost/my-app ...   your own images, with their Cargo.lock and the like
+# Needs trivy and jq. Reports go to dist/scan/.
 . "$(dirname "$0")/common.sh"
 
-out=dist/scan/$DISTRO
-mkdir -p "$out"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -15,33 +15,56 @@ curl -fsSL -o "$work/kev.json" \
     https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
 
 failed=0
-for arch in $ARCHES; do
-    for variant in $VARIANTS; do
-        name=$variant-$arch
-        report=$out/$name.json
-        podman save --quiet --format docker-archive --output "$work/$name.tar" "$RUNTIME:$name"
-        trivy image --quiet --scanners vuln --list-all-pkgs --format json \
-            --input "$work/$name.tar" --output "$report"
-        rm "$work/$name.tar"
 
-        want=$(wc -l <"$DISTRO/locks/$variant.$arch.txt" | tr -d ' ')
-        seen=$(jq '[.Results[]?.Packages[]?] | length' "$report")
-        jq -r --arg name "$name" --slurpfile kev "$work/kev.json" '
-            [.Results[]?.Vulnerabilities[]?] as $v
-            | ($kev[0].vulnerabilities | map(.cveID)) as $exploited
-            | [$v[] | select(.Severity == "HIGH" or .Severity == "CRITICAL")] as $high
-            | {
-                fixable: [$high[] | select(.FixedVersion // "" != "")],
-                unfixed: [$high[] | select(.FixedVersion // "" == "")],
-                exploited: [$v[] | select(.VulnerabilityID | IN($exploited[]))]
-              }
-            | (["fixable", "exploited", "unfixed"][] as $k | .[$k][]
-                | "\($name) \($k): \(.VulnerabilityID) \(.Severity) \(.PkgName) \(.InstalledVersion)"),
-              "\($name) total: \($v | length) findings, \(.fixable | length) fixable high or critical, \(.unfixed | length) unfixed high or critical, \(.exploited | length) known exploited"
-        ' "$report" | tee "$work/summary"
-        echo "$name coverage: scanner saw $seen of $want packages"
-        [ "$seen" = "$want" ] || failed=1
-        ! grep -qE "^$name (fixable|exploited):" "$work/summary" || failed=1
+# scan IMAGE NAME: write $out/NAME.json, and print what matters in it.
+scan() {
+    report=$out/$2.json
+    podman save --quiet --format docker-archive --output "$work/image.tar" "$1"
+    trivy image --quiet --scanners vuln --list-all-pkgs --format json \
+        --input "$work/image.tar" --output "$report"
+    rm "$work/image.tar"
+
+    jq -r --arg name "$2" --slurpfile kev "$work/kev.json" '
+        [.Results[]?.Vulnerabilities[]?] as $v
+        | ($kev[0].vulnerabilities | map(.cveID)) as $exploited
+        | [$v[] | select(.Severity == "HIGH" or .Severity == "CRITICAL")] as $high
+        | {
+            fixable: [$high[] | select((.FixedVersion // "") != "")],
+            unfixed: [$high[] | select((.FixedVersion // "") == "")],
+            exploited: [$v[] | select(.VulnerabilityID | IN($exploited[]))]
+          }
+        | (["fixable", "exploited", "unfixed"][] as $k | .[$k][]
+            | "\($name) \($k): \(.VulnerabilityID) \(.Severity) \(.PkgName) \(.InstalledVersion)"),
+          "\($name) total: \($v | length) findings, \(.fixable | length) fixable high or critical, \(.unfixed | length) unfixed high or critical, \(.exploited | length) known exploited"
+    ' "$report" | tee "$work/summary"
+    ! grep -qE "^$2 (fixable|exploited):" "$work/summary" || failed=1
+}
+
+# count CLASS: packages in the last report, of class os-pkgs or lang-pkgs.
+count() { jq --arg class "$1" '[.Results[]? | select(.Class == $class) | .Packages[]?] | length' "$report"; }
+
+if [ $# -gt 0 ]; then
+    out=dist/scan/projects
+    mkdir -p "$out"
+    for image in "$@"; do
+        name=$(printf '%s' "${image#localhost/}" | tr '/:@' '---')
+        scan "$image" "$name"
+        system=$(count os-pkgs) app=$(count lang-pkgs)
+        echo "$name coverage: scanner saw $system system packages and $app of the program's own"
+        [ "$system" -gt 0 ] || failed=1
+        [ "$app" -gt 0 ] || echo "$name warning: the program's own dependencies were not scanned; see README.md"
     done
-done
+else
+    out=dist/scan/$DISTRO
+    mkdir -p "$out"
+    for arch in $ARCHES; do
+        for variant in $VARIANTS; do
+            scan "$RUNTIME:$variant-$arch" "$variant-$arch"
+            want=$(wc -l <"$DISTRO/locks/$variant.$arch.txt" | tr -d ' ')
+            seen=$(count os-pkgs)
+            echo "$variant-$arch coverage: scanner saw $seen of $want packages"
+            [ "$seen" = "$want" ] || failed=1
+        done
+    done
+fi
 [ "$failed" = 0 ] || die "scan failed; see $out"

@@ -102,11 +102,18 @@ RUN cargo build --release --locked
 
 FROM localhost/high-security-debian-13.8-runtime:base
 COPY --from=build /src/target/release/server /app/server
+COPY --from=build /src/Cargo.lock /usr/share/doc/server/Cargo.lock
+RUN ["/app/server", "--version"]
 ENTRYPOINT ["/app/server"]
 ```
 
+The `Cargo.lock` line lets scanners see the crates inside your program. The `RUN` line
+starts the program once, so that a missing library fails the build and not the
+deployment. It needs no shell, but your program needs a `--version` option.
+
 ```sh
 podman build --pull=never --tag my-app .
+bin/scan localhost/my-app
 bin/run --publish 127.0.0.1:8080:8080 localhost/my-app
 ```
 
@@ -150,7 +157,8 @@ git diff
 bin/build && bin/test && bin/scan
 ```
 
-Repeat with `DISTRO=ubuntu-26.10` for Ubuntu. Then rebuild the projects that use the images. `git diff` shows each package that
+Repeat with `DISTRO=ubuntu-26.10` for Ubuntu. Then rebuild the projects that use the images,
+and scan each one with `bin/scan IMAGE`. `git diff` shows each package that
 changed, by version and checksum. Update Rust, Node, and Vix by editing
 the `ARG` lines in `Containerfile`, and pnpm and TypeScript in `developer/`.
 

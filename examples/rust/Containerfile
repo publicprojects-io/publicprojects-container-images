@@ -9,5 +9,9 @@ RUN cargo build --release --locked
 FROM ${BASE}-runtime:base
 # Root owns the binary, so the service cannot modify itself.
 COPY --from=build /src/target/release/server /app/server
+# Lets a scanner see the crates inside the binary.
+COPY --from=build /src/Cargo.lock /usr/share/doc/server/Cargo.lock
+# Run it once, so that a missing library fails the build and not the deployment.
+RUN ["/app/server", "--version"]
 EXPOSE 8080
 ENTRYPOINT ["/app/server"]

@@ -23,6 +23,10 @@ extern "C" fn on_sigterm(_: i32) {
 fn main() -> ExitCode {
     let result = match std::env::args().nth(1).as_deref() {
         Some("health") => health(),
+        Some("--version") => {
+            println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
         _ => serve(),
     };
     match result {
